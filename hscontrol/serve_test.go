@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -67,6 +68,7 @@ func TestServeReturnsSTUNBindError(t *testing.T) {
 // an embedder can stop Serve without sending the process a signal.
 func TestServeStopsOnContextCancel(t *testing.T) {
 	cfg := serveTestConfig(t, "127.0.0.1:0")
+	cfg.Addr = types.ListenAddr(net.JoinHostPort("127.0.0.1", strconv.Itoa(freePort(t))))
 
 	app, err := NewHeadscale(cfg)
 	require.NoError(t, err)
@@ -106,6 +108,11 @@ func TestServeStopsOnContextCancel(t *testing.T) {
 	}
 
 	assert.NoFileExists(t, cfg.UnixSocket)
+
+	// The main listener is closed: its address binds again.
+	ln, err := new(net.ListenConfig).Listen(t.Context(), "tcp", string(cfg.Addr))
+	require.NoError(t, err)
+	require.NoError(t, ln.Close())
 }
 
 // TestServeWaitsForScheduledTasks: shutdown lets a scheduled task in flight
