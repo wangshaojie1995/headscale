@@ -159,7 +159,7 @@ func NewHeadscale(ctx context.Context, cfg *types.Config) (_ *Headscale, err err
 		state:           s,
 	}
 	// A later failure must not leave the database or the OIDC cache open.
-	defer func() {
+	defer func() { //nolint:contextcheck // closing bounds its own VACUUM
 		if err != nil {
 			app.closeOIDC()
 

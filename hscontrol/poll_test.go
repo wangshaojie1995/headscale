@@ -924,7 +924,7 @@ func TestGitHubIssue3129_BlockedWriteSessionLifecycle(t *testing.T) {
 			streamsClosed := make(chan struct{})
 
 			go func() {
-				app.clientStreams.wait()
+				app.clientStreams.wait(context.Background())
 				close(streamsClosed)
 			}()
 
@@ -1060,7 +1060,7 @@ func TestDeletedNodeEndsLongPoll(t *testing.T) {
 	streamsClosed := make(chan struct{})
 
 	go func() {
-		app.clientStreams.wait()
+		app.clientStreams.wait(context.Background())
 		close(streamsClosed)
 	}()
 
@@ -1257,7 +1257,7 @@ func TestLongPollShutdownWaitsForCleanup(t *testing.T) {
 
 			go func() {
 				app.mapBatcher.Close()
-				app.clientStreams.wait()
+				app.clientStreams.wait(context.Background())
 				close(streamsClosed)
 			}()
 
@@ -1411,7 +1411,7 @@ func TestSessionsCloseDoesNotRaceWait(t *testing.T) {
 	}
 
 	s.close()
-	s.wait()
+	s.wait(t.Context())
 	assert.False(t, s.add(), "add after close")
 
 	started.Wait()

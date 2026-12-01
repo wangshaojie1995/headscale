@@ -728,6 +728,10 @@ func (hsdb *HSDatabase) PingDB(ctx context.Context) error {
 	return sqlDB.PingContext(ctx)
 }
 
+// vacuumTimeout bounds the VACUUM on close, so a large database cannot
+// hold up shutdown past a service manager's stop timeout.
+const vacuumTimeout = 10 * time.Second
+
 func (hsdb *HSDatabase) Close() error {
 	db, err := hsdb.DB.DB()
 	if err != nil {
@@ -735,7 +739,14 @@ func (hsdb *HSDatabase) Close() error {
 	}
 
 	if hsdb.cfg.Database.IsSQLite() && hsdb.cfg.Database.Sqlite.WriteAheadLog {
-		db.Exec("VACUUM") //nolint:errcheck,noctx
+		// Interrupted, VACUUM rolls back; the database stays as it was.
+		ctx, cancel := context.WithTimeout(context.Background(), vacuumTimeout)
+		defer cancel()
+
+		_, err = db.ExecContext(ctx, "VACUUM")
+		if err != nil {
+			log.Warn().Err(err).Msg("vacuuming the database on close")
+		}
 	}
 
 	return db.Close()

@@ -1,6 +1,7 @@
 package hscontrol
 
 import (
+	"context"
 	"testing"
 
 	"github.com/juanfont/headscale/hscontrol/mapper"
@@ -26,7 +27,7 @@ func (h *Headscale) StartBatcherForTest(tb testing.TB) {
 	h.mapBatcher.Start()
 	tb.Cleanup(func() {
 		h.mapBatcher.Close()
-		h.clientStreams.closeAndWait()
+		h.clientStreams.closeAndWait(context.Background())
 	})
 }
 

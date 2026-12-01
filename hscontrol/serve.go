@@ -49,7 +49,7 @@ func (h *Headscale) Serve(ctx context.Context) error {
 
 	// R3, R11: every start below is followed by its deferred stop, so any
 	// return stops what started, in reverse. State closes last.
-	defer h.closeState()
+	defer h.closeState() //nolint:contextcheck // closing bounds its own VACUUM
 	defer h.closeOIDC()
 	defer h.closeChallenges() //nolint:contextcheck // each delete has its own bounded context
 
@@ -97,7 +97,12 @@ func (h *Headscale) Serve(ctx context.Context) error {
 	h.mapBatcher = mapper.NewBatcherAndMapper(h.cfg, h.state)
 	h.mapBatcher.Start()
 
-	defer h.clientStreams.closeAndWait()
+	defer func() {
+		drainCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+		defer cancel()
+
+		h.clientStreams.closeAndWait(drainCtx)
+	}()
 	defer h.mapBatcher.Close()
 
 	if h.cfg.DERP.Server.Enabled {
@@ -293,7 +298,7 @@ func (h *Headscale) Serve(ctx context.Context) error {
 				log.Info().Msg("closing batcher")
 				h.mapBatcher.Close()
 				log.Info().Msg("waiting for netmap stream to close")
-				h.clientStreams.wait()
+				h.clientStreams.wait(shutdownCtx)
 
 				// The deferred stops above release the rest, state last.
 				return nil
@@ -560,11 +565,16 @@ func stopTLS(tlsBundle *tlsBundle) {
 	}
 }
 
-// closeChallenges removes the ACME challenge records still pending.
+// closeChallenges removes the ACME challenge records still pending, for at
+// most the shutdown deadline.
 func (h *Headscale) closeChallenges() {
 	if h.challenges != nil {
 		log.Info().Msg("removing pending ACME challenge records")
-		h.challenges.Close()
+
+		ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+		defer cancel()
+
+		h.challenges.Close(ctx)
 	}
 }
 
