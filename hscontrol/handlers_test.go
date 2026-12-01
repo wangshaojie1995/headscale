@@ -541,3 +541,25 @@ func TestErrForLog(t *testing.T) {
 	long := fmt.Errorf("parsing %q: %w", strings.Repeat("x", 4000), errTestUnexpected)
 	requireClipped(t, long.Error(), errForLog(long).Error())
 }
+
+// TestReadyHandler: /ready fails while the server starts or drains, so a
+// load balancer sends it no new client, and passes in between. /health is
+// liveness and does not follow it.
+func TestReadyHandler(t *testing.T) {
+	app := createTestApp(t)
+
+	get := func() int {
+		rec := httptest.NewRecorder()
+		app.ReadyHandler(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/ready", nil))
+
+		return rec.Code
+	}
+
+	assert.Equal(t, http.StatusServiceUnavailable, get(), "starting")
+
+	app.ready.Store(true)
+	assert.Equal(t, http.StatusOK, get(), "ready")
+
+	app.ready.Store(false)
+	assert.Equal(t, http.StatusServiceUnavailable, get(), "draining")
+}

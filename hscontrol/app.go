@@ -87,6 +87,9 @@ type Headscale struct {
 	clientStreams sessions
 
 	noiseTunnels tunnels
+
+	// ready is true from READY=1 to STOPPING=1; /ready reports it.
+	ready atomic.Bool
 }
 
 var (
