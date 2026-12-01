@@ -106,6 +106,8 @@ func (h *Headscale) Serve(ctx context.Context) error {
 	defer h.mapBatcher.Close()
 
 	if h.cfg.DERP.Server.Enabled {
+		defer h.closeDERP()
+
 		// When embedded DERP is enabled we always need a STUN server
 		if h.cfg.DERP.Server.STUNAddr == "" {
 			return errSTUNAddressNotSet
@@ -594,5 +596,15 @@ func (h *Headscale) closeState() {
 func (h *Headscale) closeOIDC() {
 	if p, ok := h.authProvider.(*AuthProviderOIDC); ok {
 		p.authCache.Close()
+	}
+}
+
+// closeDERP disconnects the embedded DERP server's clients.
+func (h *Headscale) closeDERP() {
+	log.Info().Msg("closing embedded DERP server")
+
+	err := h.DERPServer.Close()
+	if err != nil {
+		log.Error().Err(err).Msg("failed to close embedded DERP server")
 	}
 }
