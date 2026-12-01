@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/juanfont/headscale/hscontrol/config"
@@ -80,7 +79,7 @@ type Headscale struct {
 
 	// One per long-poll session, held through its Disconnect cleanup, so
 	// shutdown can close state after waiting on it.
-	clientStreamsOpen sync.WaitGroup
+	clientStreams sessions
 }
 
 var (
@@ -151,10 +150,9 @@ func NewHeadscale(cfg *types.Config) (_ *Headscale, err error) {
 	}
 
 	app := Headscale{
-		cfg:               cfg,
-		noisePrivateKey:   noisePrivateKey,
-		clientStreamsOpen: sync.WaitGroup{},
-		state:             s,
+		cfg:             cfg,
+		noisePrivateKey: noisePrivateKey,
+		state:           s,
 	}
 	// A later failure must not leave the database or the OIDC cache open.
 	defer func() {
