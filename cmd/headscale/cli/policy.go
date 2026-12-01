@@ -22,7 +22,10 @@ var errAborted = errors.New("command aborted by user")
 
 // bypassDatabase opens the database directly, bypassing the running server.
 // The caller must close the returned handle.
-func bypassDatabase() (*db.HSDatabase, error) {
+//
+// exclusive takes the server lock, so the open fails while a server holds
+// the database; a write must, a read need not.
+func bypassDatabase(exclusive bool) (*db.HSDatabase, error) {
 	// Validated here: the server, which would, is not started.
 	cfg := serverConfig()
 
@@ -33,7 +36,12 @@ func bypassDatabase() (*db.HSDatabase, error) {
 		return nil, fmt.Errorf("loading config: %w", err)
 	}
 
-	d, err := db.NewHeadscaleDatabase(cfg)
+	open := db.NewHeadscaleDatabaseShared
+	if exclusive {
+		open = db.NewHeadscaleDatabase
+	}
+
+	d, err := open(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("opening database: %w", err)
 	}
@@ -59,12 +67,12 @@ func validateLocalPolicy(d *db.HSDatabase, policyBytes []byte) error {
 
 // openBypassDB confirms the destructive bypass action and opens the database
 // directly. The caller is responsible for closing the returned handle.
-func openBypassDB(cmd *cobra.Command) (*db.HSDatabase, error) {
+func openBypassDB(cmd *cobra.Command, refuseRunning bool) (*db.HSDatabase, error) {
 	if !confirmAction(cmd, "DO NOT run this command if an instance of headscale is running, are you sure headscale is not running?") {
 		return nil, errAborted
 	}
 
-	return bypassDatabase()
+	return bypassDatabase(refuseRunning)
 }
 
 func init() {
@@ -92,7 +100,7 @@ var getPolicy = &cobra.Command{
 		var policyData string
 
 		if bypass, _ := cmd.Flags().GetBool(bypassFlag); bypass {
-			d, err := openBypassDB(cmd)
+			d, err := openBypassDB(cmd, false)
 			if err != nil {
 				return err
 			}
@@ -148,7 +156,7 @@ var setPolicy = &cobra.Command{
 		}
 
 		if bypass, _ := cmd.Flags().GetBool(bypassFlag); bypass {
-			d, err := openBypassDB(cmd)
+			d, err := openBypassDB(cmd, true)
 			if err != nil {
 				return err
 			}

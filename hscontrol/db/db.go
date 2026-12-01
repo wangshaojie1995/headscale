@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"io"
 	"path/filepath"
 	"time"
 
@@ -38,22 +39,59 @@ const contextTimeout = 10 * time.Second
 type HSDatabase struct {
 	DB  *gorm.DB
 	cfg *types.Config
+
+	// lock keeps a second server off the database until Close.
+	lock io.Closer
 }
 
 // NewHeadscaleDatabase creates a new database connection and runs migrations.
-//
+// It holds the database against a second server until Close, and fails with
+// [ErrDatabaseInUse] when another holds it.
+func NewHeadscaleDatabase(cfg *types.Config) (*HSDatabase, error) {
+	return newHeadscaleDatabase(cfg, true)
+}
+
+// NewHeadscaleDatabaseShared is [NewHeadscaleDatabase] without the server
+// lock, for a second handle beside the server's: a tool that only reads
+// while a server may run, or a test that seeds a database a state also has
+// open.
+func NewHeadscaleDatabaseShared(cfg *types.Config) (*HSDatabase, error) {
+	return newHeadscaleDatabase(cfg, false)
+}
+
 //nolint:gocyclo // migration closures inflate the count; each is linear
-func NewHeadscaleDatabase(cfg *types.Config) (_ *HSDatabase, err error) {
+func newHeadscaleDatabase(cfg *types.Config, exclusive bool) (_ *HSDatabase, err error) {
+	var lock io.Closer
+
+	// SQLite: before opening, so a second server never touches the file.
+	if exclusive && cfg.Database.IsSQLite() {
+		lock, err = lockSQLite(cfg.SQLitePath())
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	dbConn, err := openDB(cfg.Database, cfg.SQLitePath())
 	if err != nil {
+		closeLock(lock)
+
 		return nil, err
 	}
 
 	defer func() {
 		if err != nil {
 			closeGorm(dbConn)
+			closeLock(lock)
 		}
 	}()
+
+	// PostgreSQL: before the migrations.
+	if exclusive && cfg.Database.Type == types.DatabasePostgres {
+		lock, err = lockPostgresDB(dbConn, cfg.Database.Postgres.MaxOpenConnections)
+		if err != nil {
+			return nil, err
+		}
+	}
 
 	err = checkMinimumMigration(dbConn)
 	if err != nil {
@@ -531,8 +569,9 @@ WHERE tags IS NOT NULL AND tags != '[]' AND tags != '' AND tags != 'null'
 	}
 
 	db := HSDatabase{
-		DB:  dbConn,
-		cfg: cfg,
+		lock: lock,
+		DB:   dbConn,
+		cfg:  cfg,
 	}
 
 	return &db, err
@@ -749,6 +788,10 @@ func (hsdb *HSDatabase) Close() error {
 		}
 	}
 
+	// The lock goes last: a second server may open the database only after
+	// this one is done with it.
+	defer closeLock(hsdb.lock)
+
 	return db.Close()
 }
 
@@ -795,6 +838,33 @@ func Write[T any](db *gorm.DB, fn func(tx *gorm.DB) (T, error)) (T, error) {
 	}
 
 	return ret, tx.Commit().Error
+}
+
+// lockPostgresDB takes the advisory lock on a connection of the pool, which
+// grows by one so max_open_conns still holds for queries.
+func lockPostgresDB(db *gorm.DB, maxOpen int) (io.Closer, error) {
+	sqlDB, err := db.DB()
+	if err != nil {
+		return nil, err
+	}
+
+	if maxOpen > 0 {
+		sqlDB.SetMaxOpenConns(maxOpen + 1)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), lockTimeout)
+	defer cancel()
+
+	return lockPostgres(ctx, sqlDB)
+}
+
+// lockTimeout bounds taking the PostgreSQL lock.
+const lockTimeout = 30 * time.Second
+
+func closeLock(lock io.Closer) {
+	if lock != nil {
+		_ = lock.Close()
+	}
 }
 
 // closeGorm closes the connections under db, for a failed open.

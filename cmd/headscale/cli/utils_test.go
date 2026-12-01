@@ -141,7 +141,7 @@ func TestBypassDatabaseValidates(t *testing.T) {
 	dir := t.TempDir()
 	useLoaded(t, writeServerConfig(t, dir, "node:\n  ephemeral:\n    inactivity_timeout: 1s\n"))
 
-	_, err := bypassDatabase()
+	_, err := bypassDatabase(true)
 	require.ErrorContains(t, err, "node.ephemeral.inactivity_timeout is below the minimum")
 	assert.NoFileExists(t, filepath.Join(dir, "headscale.db"))
 }

@@ -379,8 +379,6 @@ dns:
 			database, err := db.NewHeadscaleDatabase(serverConfig())
 			require.NoError(t, err)
 
-			t.Cleanup(func() { _ = database.Close() })
-
 			for _, name := range []string{"alice", "bob"} {
 				user := database.CreateUserForTest(name)
 				database.CreateRegisteredNodeForTest(user, name+"-node")
@@ -390,6 +388,9 @@ dns:
 
 			before, err := database.SetPolicy(oldPolicy)
 			require.NoError(t, err)
+
+			// The command takes the database lock, as against a stopped server.
+			require.NoError(t, database.Close())
 
 			path := filepath.Join(dir, "policy.hujson")
 			require.NoError(t, os.WriteFile(path, []byte(tt.policy), 0o600))
@@ -405,6 +406,11 @@ dns:
 			} else {
 				require.NoError(t, err)
 			}
+
+			database, err = db.NewHeadscaleDatabase(serverConfig())
+			require.NoError(t, err)
+
+			t.Cleanup(func() { _ = database.Close() })
 
 			after, err := database.GetPolicy()
 			require.NoError(t, err)
@@ -646,4 +652,37 @@ func TestClientCommandWithoutConfigFile(t *testing.T) {
 	assert.Contains(t, stderr, "listing users")
 	assert.NotContains(t, stderr, "loading config")
 	assert.NotContains(t, stderr, "no config file")
+}
+
+// TestBypassWhileAServerHoldsTheDatabase: policy set --bypass would race the
+// server that holds the database and leave its policy stale, so it is
+// refused; policy get only reads and still works.
+func TestBypassWhileAServerHoldsTheDatabase(t *testing.T) {
+	dir := t.TempDir()
+	useLoaded(t, writeServerConfig(t, dir, "policy:\n  mode: database\n"))
+
+	server, err := db.NewHeadscaleDatabase(serverConfig())
+	require.NoError(t, err)
+
+	t.Cleanup(func() { _ = server.Close() })
+
+	_, err = server.SetPolicy(`{"acls":[{"action":"accept","src":["*"],"dst":["*:*"]}]}`)
+	require.NoError(t, err)
+
+	path := filepath.Join(dir, "policy.hujson")
+	require.NoError(t, os.WriteFile(path, []byte(`{}`), 0o600))
+
+	set := &cobra.Command{}
+	set.Flags().String("file", path, "")
+	set.Flags().Bool(bypassFlag, true, "")
+	set.Flags().Bool("force", true, "")
+
+	require.ErrorIs(t, setPolicy.RunE(set, nil), db.ErrDatabaseInUse)
+
+	get := &cobra.Command{}
+	get.Flags().Bool(bypassFlag, true, "")
+	get.Flags().Bool("force", true, "")
+	get.Flags().String("output", "", "")
+
+	require.NoError(t, getPolicy.RunE(get, nil))
 }
