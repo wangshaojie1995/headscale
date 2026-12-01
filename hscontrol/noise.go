@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -125,6 +127,13 @@ func (h *Headscale) NoiseUpgradeHandler(
 		return
 	}
 
+	tracked, ok := h.noiseTunnels.add(noiseConn)
+	if !ok {
+		_ = noiseConn.Close()
+
+		return
+	}
+
 	ns.conn = noiseConn
 	ns.machineKey = ns.conn.Peer()
 	ns.protocolVersion = ns.conn.ProtocolVersion()
@@ -208,7 +217,7 @@ func (h *Headscale) NoiseUpgradeHandler(
 
 	// Serve returns once the listener is drained; the connection outlives it.
 	_ = newNoiseHTTPServer(r, types.HTTPTimeout).
-		Serve(netutil.NewOneConnListener(noiseConn, nil))
+		Serve(netutil.NewOneConnListener(tracked, nil))
 }
 
 // newNoiseHTTPServer builds the server for one Noise tunnel. The hijack drops
@@ -1131,4 +1140,59 @@ func (ns *noiseServer) recordLastControlAddress(node types.NodeView, remoteAddr 
 	if err != nil {
 		log.Error().Err(err).EmbedObject(node).Msg("could not persist node control connection address")
 	}
+}
+
+// tunnels holds the open Noise tunnels. They are hijacked and each runs its
+// own HTTP/2 server, which the outer server's Shutdown does not reach, so
+// shutdown closes them itself, after the map sessions on them ended.
+type tunnels struct {
+	mu     sync.Mutex
+	closed bool
+	open   map[*trackedConn]struct{}
+}
+
+// add tracks c until it closes; false once shutdown closed the tunnels.
+func (t *tunnels) add(c net.Conn) (net.Conn, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	if t.closed {
+		return nil, false
+	}
+
+	if t.open == nil {
+		t.open = make(map[*trackedConn]struct{})
+	}
+
+	tc := &trackedConn{Conn: c, tunnels: t}
+	t.open[tc] = struct{}{}
+
+	return tc, true
+}
+
+// closeAll closes every open tunnel and refuses new ones.
+func (t *tunnels) closeAll() {
+	t.mu.Lock()
+	t.closed = true
+	open := t.open
+	t.open = nil
+	t.mu.Unlock()
+
+	for c := range open {
+		_ = c.Conn.Close()
+	}
+}
+
+type trackedConn struct {
+	net.Conn
+
+	tunnels *tunnels
+}
+
+func (c *trackedConn) Close() error {
+	c.tunnels.mu.Lock()
+	delete(c.tunnels.open, c)
+	c.tunnels.mu.Unlock()
+
+	return c.Conn.Close()
 }
