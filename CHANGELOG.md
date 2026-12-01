@@ -353,6 +353,11 @@ maps each one to its replacement.
 - `headscale serve` exits with status 78 when it rejects the configuration file it loaded. The deb package and the NixOS module leave it stopped instead of restarting it. The deb package starts or restarts Headscale only when `headscale check config` passes. [#3683](https://github.com/juanfont/headscale/pull/3683)
 - The root `config-example.yaml` is removed. `headscale generate config` prints it, and packagers can run it at build time. [#3680](https://github.com/juanfont/headscale/pull/3680)
 - `HEADSCALE_DEBUG_TAILSQL_ENABLED`, `HEADSCALE_DEBUG_TAILSQL_STATE_DIR` and `TS_AUTHKEY` no longer start TailSQL on an external tailnet. Use `tailsql.enabled` and `tailsql.state_dir`, which join headscale's own tailnet.
+- The systemd units use `Type=notify`: `headscale serve` sends `READY=1` once every listener is bound and `STOPPING=1` when it starts to stop. A unit file of your own needs the same, or a headscale older than 0.30 under the new unit never reports ready. [#3782](https://github.com/juanfont/headscale/pull/3782)
+- `headscale serve` refuses to start while another headscale serves its `unix_socket` or holds its database: a lock file next to a SQLite database, an advisory lock on PostgreSQL. `policy set --bypass-server-and-access-database-directly` refuses too; `policy get` with it still reads. [#3782](https://github.com/juanfont/headscale/pull/3782)
+- A second SIGINT or SIGTERM during the stop ends the process at once. SIGQUIT exits with a goroutine dump, as Go programs do, instead of stopping gracefully. SIGHUP during startup no longer kills the server. [#3782](https://github.com/juanfont/headscale/pull/3782)
+- The stop waits at most 25 seconds for clients, up from 3, then closes what is left: HTTP connections, Noise tunnels and DERP clients. [#3782](https://github.com/juanfont/headscale/pull/3782)
+- Go embedders: `hscontrol.NewHeadscale` takes a context, which stops startup. [#3782](https://github.com/juanfont/headscale/pull/3782)
 
 #### Removed and renamed configuration options
 
@@ -455,6 +460,8 @@ Every option below is under `services.headscale`.
 
 ### Changes
 
+- `/ready` answers 503 while headscale starts or stops, for a readiness probe or load balancer. `/health` stays a liveness check. [#3782](https://github.com/juanfont/headscale/pull/3782)
+- A stop with `tailsql.enabled` exits 0 instead of 1. A failed start closes the database and removes the unix socket it bound. [#3782](https://github.com/juanfont/headscale/pull/3782)
 - A SIGHUP reloads the certificate from `tls.cert_path` and `tls.key_path` without a restart. A certificate that cannot be loaded or is not valid is logged as an error, and the previous one keeps serving. [#3027](https://github.com/juanfont/headscale/issues/3027)
 - The NixOS module's `headscale` service supports `systemctl reload`.
 - Peers carry their own capability version, not the version of the node that receives the map. Newer clients use it to pick per-peer features such as hybrid WireGuard handshakes. With the wrong version, a newer client could not connect to an older one.
