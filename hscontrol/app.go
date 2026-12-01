@@ -11,7 +11,6 @@ import (
 	"runtime"
 	"slices"
 	"sync"
-	"testing"
 	"time"
 
 	"github.com/juanfont/headscale/hscontrol/config"
@@ -343,30 +342,6 @@ func (h *Headscale) GetState() *state.State {
 	return h.state
 }
 
-// SetServerURLForTest updates the server URL in the configuration.
-// This is needed for test servers where the URL is not known until
-// the HTTP test server starts.
-// It panics when called outside of tests.
-func (h *Headscale) SetServerURLForTest(tb testing.TB, url string) {
-	tb.Helper()
-
-	h.cfg.ServerURL = url
-}
-
-// StartBatcherForTest initialises and starts the map response batcher.
-// It registers a cleanup function on tb to stop the batcher and wait for map sessions.
-// It panics when called outside of tests.
-func (h *Headscale) StartBatcherForTest(tb testing.TB) {
-	tb.Helper()
-
-	h.mapBatcher = mapper.NewBatcherAndMapper(h.cfg, h.state)
-	h.mapBatcher.Start()
-	tb.Cleanup(func() {
-		h.mapBatcher.Close()
-		h.clientStreamsOpen.Wait()
-	})
-}
-
 // MapBatcher returns the map response batcher (for test use).
 func (h *Headscale) MapBatcher() *mapper.Batcher {
 	return h.mapBatcher
@@ -376,15 +351,4 @@ func (h *Headscale) MapBatcher() *mapper.Batcher {
 // before they start the batcher.
 func (h *Headscale) isConnected(id types.NodeID) bool {
 	return h.mapBatcher.IsConnected(id)
-}
-
-// StartEphemeralGCForTest starts the ephemeral node garbage collector.
-// It registers a cleanup function on tb to stop the collector.
-// It panics when called outside of tests.
-func (h *Headscale) StartEphemeralGCForTest(tb testing.TB) {
-	tb.Helper()
-
-	go h.ephemeralGC.Start()
-
-	tb.Cleanup(func() { h.ephemeralGC.Close() })
 }
