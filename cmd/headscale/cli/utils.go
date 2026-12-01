@@ -65,8 +65,8 @@ func mustMarkRequired(cmd *cobra.Command, names ...string) {
 
 // newHeadscaleServerWithConfig builds the server, which validates the
 // configuration.
-func newHeadscaleServerWithConfig() (*hscontrol.Headscale, error) {
-	app, err := hscontrol.NewHeadscale(serverConfig())
+func newHeadscaleServerWithConfig(ctx context.Context) (*hscontrol.Headscale, error) {
+	app, err := hscontrol.NewHeadscale(ctx, serverConfig())
 	if err != nil {
 		return nil, fmt.Errorf("creating new headscale: %w", err)
 	}

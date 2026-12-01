@@ -23,7 +23,12 @@ var serveCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		logNoConfigFile(loaded)
 
-		app, err := newHeadscaleServerWithConfig()
+		// Before startup: a stop during migrations or OIDC discovery ends it
+		// cleanly instead of killing the process.
+		ctx, stop := signal.NotifyContext(cmd.Context(), syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT)
+		defer stop()
+
+		app, err := newHeadscaleServerWithConfig(ctx)
 		if err != nil {
 			if squibbleErr, ok := errors.AsType[squibble.ValidationError](err); ok {
 				fmt.Printf("SQLite schema failed to validate:\n")
@@ -32,9 +37,6 @@ var serveCmd = &cobra.Command{
 
 			return fmt.Errorf("initializing: %w", err)
 		}
-
-		ctx, stop := signal.NotifyContext(cmd.Context(), syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT)
-		defer stop()
 
 		err = app.Serve(ctx)
 		if err != nil {

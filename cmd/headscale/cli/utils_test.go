@@ -194,7 +194,7 @@ func TestCLIWritesThroughV1(t *testing.T) {
 		cfg.Prefixes.V4, cfg.Prefixes.V6 = &v4, &v6
 		cfg.Policy.Mode = types.PolicyModeDB
 
-		app, err := hscontrol.NewHeadscale(&cfg)
+		app, err := hscontrol.NewHeadscale(t.Context(), &cfg)
 		require.NoError(t, err)
 
 		st = app.GetState()

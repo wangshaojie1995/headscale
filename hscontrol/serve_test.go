@@ -56,7 +56,7 @@ func TestServeReturnsSTUNBindError(t *testing.T) {
 
 	cfg := serveTestConfig(t, taken.LocalAddr().String())
 
-	app, err := NewHeadscale(cfg)
+	app, err := NewHeadscale(t.Context(), cfg)
 	require.NoError(t, err)
 
 	err = app.Serve(t.Context())
@@ -79,7 +79,7 @@ func TestServeReturnsMainBindError(t *testing.T) {
 	cfg := serveTestConfig(t, "127.0.0.1:0")
 	cfg.Addr = types.ListenAddr(taken.Addr().String())
 
-	app, err := NewHeadscale(cfg)
+	app, err := NewHeadscale(t.Context(), cfg)
 	require.NoError(t, err)
 
 	err = app.Serve(t.Context())
@@ -100,7 +100,7 @@ func TestServeStopsOnContextCancel(t *testing.T) {
 	cfg := serveTestConfig(t, "127.0.0.1:0")
 	cfg.Addr = types.ListenAddr(net.JoinHostPort("127.0.0.1", strconv.Itoa(freePort(t))))
 
-	app, err := NewHeadscale(cfg)
+	app, err := NewHeadscale(t.Context(), cfg)
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -172,7 +172,7 @@ func TestServeWaitsForScheduledTasks(t *testing.T) {
 
 	cfg := serveTestConfig(t, "127.0.0.1:0")
 
-	app, err := NewHeadscale(cfg)
+	app, err := NewHeadscale(t.Context(), cfg)
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -297,7 +297,7 @@ func TestServeStopsAHeldDERPRefresh(t *testing.T) {
 	cfg.DERP.AutoUpdate = true
 	cfg.DERP.UpdateFrequency = time.Millisecond
 
-	app, err := NewHeadscale(cfg)
+	app, err := NewHeadscale(t.Context(), cfg)
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -354,7 +354,7 @@ func TestServeRefusesADERPPipe(t *testing.T) {
 	cfg.DERP.AutoUpdate = true
 	cfg.DERP.UpdateFrequency = time.Millisecond
 
-	app, err := NewHeadscale(cfg)
+	app, err := NewHeadscale(t.Context(), cfg)
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -387,7 +387,7 @@ func TestServeRefusesADERPPipe(t *testing.T) {
 func startServe(t *testing.T, cfg *types.Config) (*Headscale, func() error) {
 	t.Helper()
 
-	app, err := NewHeadscale(cfg)
+	app, err := NewHeadscale(t.Context(), cfg)
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(t.Context())
