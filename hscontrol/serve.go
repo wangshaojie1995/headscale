@@ -276,7 +276,7 @@ func (h *Headscale) Serve(ctx context.Context) error {
 				log.Info().Msg("waiting for scheduled tasks")
 				tasks.Wait()
 
-				shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), types.HTTPShutdownTimeout)
+				shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 				defer cancel()
 
 				// No new request after this; long polls keep their sessions.
@@ -304,6 +304,9 @@ func (h *Headscale) Serve(ctx context.Context) error {
 
 	return errorGroup.Wait()
 }
+
+// shutdownTimeout bounds the whole drain; tests shorten it.
+var shutdownTimeout = types.HTTPShutdownTimeout
 
 // httpListener is one HTTP server and the listener it serves on.
 type httpListener struct {
